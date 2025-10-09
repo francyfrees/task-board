@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: saas
       POSTGRES_DB: saas
     ports:
-      - "5432:5432"
+      - "5547:5432"
     volumes:
       - saas_postgres_data:/var/lib/postgresql/data
       - ./queries:/queries
