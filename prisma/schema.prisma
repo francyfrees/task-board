@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// 枚举
+// ----------------------------------------------------------------------------
+enum Role {
+  OWNER // 创建者，一个工作区至少一个，不可轻易移除
+  ADMIN // 可管成员/项目设置
+  MEMBER // 日常读写
+  VIEWER // 只读
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_COMMENTED
+  TASK_STATUS_CHANGED
+}
+
+enum EmailDeliveryStatus {
+  SKIPPED
+  PENDING
+  QUEUED
+  SENT
+  FAILED
+}
+
+// ----------------------------------------------------------------------------
+// 账号层
+// ----------------------------------------------------------------------------
+
+// User：真实的人。和「在哪个团队里干活」解耦——一个人可同时是 A 团队的 ADMIN、B 团队的 MEMBER。
+model User {
+  id           String  @id @default(uuid()) @db.Uuid
+  email        String  @unique @db.VarChar(255)
+  name         String? @db.VarChar(100)
+  passwordHash String? @map("password_hash") @db.VarChar(255) // ★ 只存哈希；OAuth 用户为 null
+  avatarUrl    String? @map("avatar_url") @db.VarChar(500)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  memberships             Membership[]
+
+  @@map("users")
+}
+// Workspace：协作单位。几个用户组成一个团队，共享里面的项目。
+// 这是「团队/组织」的概念（后续承载 CRUD + 邀请 + RBAC），
+// 但它**不是**多租户隔离的"客户边界"——就是一个普通的协作分组。
+model Workspace {
+  id        String  @id @default(uuid()) @db.Uuid
+  // ★ slug 全局唯一，进 URL：acme.taskapp.dev。一旦分配不建议改（外链会断）。
+  slug      String  @unique @db.VarChar(40)
+  name      String  @db.VarChar(100)
+  avatarUrl String? @map("avatar_url") @db.VarChar(500)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  memberships             Membership[]
+
+  @@map("workspaces")
+}
+// Membership：User × Workspace 的连接表，同时是 RBAC 角色的载体。
+// 权限不在 User 上（一个人在不同团队权限不同），而在「这个人 在 这个团队」这条关系上。
+model Membership {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  role        Role     @default(MEMBER)
+  joinedAt    DateTime @default(now()) @map("joined_at") @db.Timestamptz
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  // ★ (userId, workspaceId) 唯一：一个人在一个团队里只能有一条成员关系、一个角色。
+  @@unique([userId, workspaceId])
+  @@index([workspaceId]) // 列团队成员、判断「这人是不是这个团队的」都走它
+  @@map("memberships")
+}
