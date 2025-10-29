@@ -71,6 +71,21 @@ describe("session token", () => {
     expect(verifySessionToken(undefined)).toBeNull();
   });
 
+  it("签名正确但已过期的令牌被拒绝", () => {
+    const expired = forgeToken({
+      userId: "user-123",
+      expiresAt: Date.now() - 1000,
+      nonce: "n",
+    });
+
+    expect(verifySessionToken(expired)).toBeNull();
+  });
+
+  it("签名正确但缺少 userId 的令牌被拒绝", () => {
+    const noUser = forgeToken({ expiresAt: Date.now() + 1e9, nonce: "n" });
+
+    expect(verifySessionToken(noUser)).toBeNull();
+  });
 });
 
 describe("session cookie", () => {
