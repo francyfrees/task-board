@@ -42,11 +42,11 @@ function calculateOrder(beforeOrder?: number, afterOrder?: number): number {
   }
 
   if (beforeOrder !== undefined) {
-    return beforeOrder + 1;
+    return beforeOrder + 1000;
   }
 
   if (afterOrder !== undefined) {
-    return afterOrder - 1;
+    return afterOrder - 1000;
   }
 
   return 1000;
