@@ -14,6 +14,7 @@ import {
   allowedTaskStatusTransitions,
   canTransitionTaskStatus,
 } from "@/server/domain/task-status";
+import { decodeCursor, encodeCursor } from "@/server/domain/cursor";
 import { projectKeySchema } from "@/server/routers/projects";
 import { realtimeEventBus } from "@/server/realtime/event-bus";
 import { toRealtimeUser } from "@/server/realtime/events";
@@ -153,6 +154,247 @@ async function assertWorkspaceUser(
 }
 
 export const tasksRouter = router({
+  board: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        assigneeId: z.string().uuid().nullable().optional(),
+        priority: taskPrioritySchema.optional(),
+        labelName: z.string().trim().min(1).max(40).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const baseWhere = {
+        projectId: project.id,
+        deletedAt: null,
+        assigneeId: input.assigneeId,
+        priority: input.priority,
+        labels: input.labelName
+          ? { some: { label: { name: input.labelName } } }
+          : undefined,
+      };
+
+      const tasks = await ctx.prisma.task.findMany({
+        where: baseWhere,
+        orderBy: [{ status: "asc" }, { order: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          status: true,
+          priority: true,
+          assignee: {
+            select: { id: true, email: true, name: true, avatarUrl: true },
+          },
+          dueDate: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          comments: true,
+          labels: {
+            select: {
+              label: { select: { id: true, name: true, color: true } },
+            },
+          },
+        },
+      });
+
+      const countByStatus = new Map(
+        Object.values(TaskStatus).map((status) => [
+          status,
+          tasks.filter((task) => task.status === status).length,
+        ]),
+      );
+      const columns = Object.values(TaskStatus).map((status) => ({
+        status,
+        count: countByStatus.get(status) ?? 0,
+        tasks: tasks.filter((task) => task.status === status),
+      }));
+
+      return { project, columns };
+    }),
+
+  listView: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema.optional(),
+        status: taskStatusSchema.optional(),
+        assigneeId: z.string().uuid().optional(),
+        priority: taskPrioritySchema.optional(),
+        labelName: z.string().trim().min(1).max(40).optional(),
+        q: z.string().trim().min(1).max(100).optional(),
+        sortField: listSortFieldSchema.default("updatedAt"),
+        sortDirection: sortDirectionSchema.default("desc"),
+        limit: listLimitSchema,
+        cursor: z.string().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      let cursor = null;
+      try {
+        cursor = input.cursor ? decodeCursor(input.cursor) : null;
+      } catch {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Invalid cursor",
+        });
+      }
+      const sortValue = cursor?.value;
+      const sortField = input.sortField;
+      const sortDirection = input.sortDirection;
+      const cursorWhere =
+        cursor && sortValue !== undefined
+          ? {
+            OR:
+              sortDirection === "desc"
+                ? [
+                  { [sortField]: { lt: sortValue } },
+                  { [sortField]: sortValue, id: { lt: cursor.id } },
+                ]
+                : [
+                  { [sortField]: { gt: sortValue } },
+                  { [sortField]: sortValue, id: { gt: cursor.id } },
+                ],
+          }
+          : undefined;
+
+      const tasks = await ctx.prisma.task.findMany({
+        where: {
+          deletedAt: null,
+          status: input.status,
+          assigneeId: input.assigneeId,
+          priority: input.priority,
+          project: {
+            workspaceId: workspace.id,
+            deletedAt: null,
+            key: input.projectKey,
+          },
+          labels: input.labelName
+            ? { some: { label: { name: input.labelName } } }
+            : undefined,
+          OR: input.q
+            ? [
+              { title: { contains: input.q, mode: "insensitive" } },
+              { description: { contains: input.q, mode: "insensitive" } },
+            ]
+            : undefined,
+          AND: cursorWhere,
+        },
+        orderBy: [{ [sortField]: sortDirection }, { id: sortDirection }],
+        take: input.limit + 1,
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          description: true,
+          status: true,
+          priority: true,
+          assignee: {
+            select: { id: true, email: true, name: true, avatarUrl: true },
+          },
+          dueDate: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          createdAt: true,
+          updatedAt: true,
+          project: {
+            select: { id: true, key: true, name: true },
+          },
+          labels: {
+            select: {
+              label: { select: { id: true, name: true, color: true } },
+            },
+          },
+        },
+      });
+
+      const hasMore = tasks.length > input.limit;
+      const page = hasMore ? tasks.slice(0, input.limit) : tasks;
+      const last = page.at(-1);
+      const nextCursor = last
+        ? encodeCursor({
+          value:
+            sortField === "number"
+              ? last.number
+              : last[sortField].toISOString(),
+          id: last.id,
+        })
+        : null;
+
+      return {
+        tasks: page,
+        nextCursor: hasMore ? nextCursor : null,
+        hasMore,
+      };
+    }),
+
+  list: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        status: taskStatusSchema.optional(),
+        assigneeId: z.string().uuid().optional(),
+        priority: taskPrioritySchema.optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+
+      const tasks = await ctx.prisma.task.findMany({
+        where: {
+          projectId: project.id,
+          deletedAt: null,
+          status: input.status,
+          assigneeId: input.assigneeId,
+          priority: input.priority,
+        },
+        orderBy: [{ status: "asc" }, { order: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          description: true,
+          status: true,
+          priority: true,
+          assigneeId: true,
+          reporterId: true,
+          dueDate: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          createdAt: true,
+          updatedAt: true,
+          labels: {
+            select: {
+              label: { select: { id: true, name: true, color: true } },
+            },
+          },
+        },
+      });
+
+      return { tasks };
+    }),
+
   create: protectedProcedure
     .input(
       z.object({
