@@ -492,4 +492,433 @@ export const tasksRouter = router({
 
       return { task };
     }),
+
+  get: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await ctx.prisma.task.findFirst({
+        where: { projectId: project.id, number: input.number, deletedAt: null },
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          description: true,
+          status: true,
+          priority: true,
+          assignee: {
+            select: { id: true, email: true, name: true, avatarUrl: true },
+          },
+          reporter: {
+            select: { id: true, email: true, name: true, avatarUrl: true },
+          },
+          dueDate: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          createdAt: true,
+          updatedAt: true,
+          labels: {
+            select: {
+              label: { select: { id: true, name: true, color: true } },
+            },
+          },
+          comments: {
+            where: { deletedAt: null },
+            orderBy: { createdAt: "asc" },
+            select: {
+              id: true,
+              body: true,
+              createdAt: true,
+              author: {
+                select: { id: true, email: true, name: true, avatarUrl: true },
+              },
+            },
+          },
+        },
+      });
+      if (!task) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Task not found",
+        });
+      }
+
+      return { task };
+    }),
+
+  update: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+        expectedVersion: z.number().int().positive(),
+        title: taskTitleSchema.optional(),
+        description: z.string().trim().max(5000).nullable().optional(),
+        priority: taskPrioritySchema.optional(),
+        assigneeId: z.string().uuid().nullable().optional(),
+        dueDate: z.coerce.date().nullable().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await requireTask(ctx.prisma, project.id, input.number);
+      if (task.version !== input.expectedVersion) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Task was updated by someone else",
+        });
+      }
+
+      const assigneeId =
+        input.assigneeId === undefined
+          ? undefined
+          : await assertWorkspaceUser(ctx.prisma, workspace.id, input.assigneeId);
+
+      const updated = await ctx.prisma.task.update({
+        where: { id: task.id, version: input.expectedVersion },
+        data: {
+          title: input.title,
+          description: input.description,
+          priority: input.priority,
+          assigneeId,
+          dueDate: input.dueDate,
+          version: { increment: 1 },
+        },
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          description: true,
+          status: true,
+          priority: true,
+          assigneeId: true,
+          dueDate: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          updatedAt: true,
+        },
+      });
+
+      realtimeEventBus.publish(workspace.id, {
+        type: "task.updated",
+        workspaceId: workspace.id,
+        actor: toRealtimeUser(ctx.user),
+        task: {
+          id: updated.id,
+          number: updated.number,
+          title: updated.title,
+          status: updated.status,
+          priority: updated.priority,
+          order: updated.order,
+          version: updated.version,
+          projectKey: project.key,
+        },
+        at: new Date().toISOString(),
+      });
+
+      if (
+        input.assigneeId !== undefined &&
+        updated.assigneeId &&
+        updated.assigneeId !== task.assigneeId
+      ) {
+      }
+
+      return { task: updated };
+    }),
+
+  transition: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+        expectedVersion: z.number().int().positive(),
+        status: taskStatusSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await requireTask(ctx.prisma, project.id, input.number);
+      if (task.version !== input.expectedVersion) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Task was updated by someone else",
+        });
+      }
+
+      if (!canTransitionTaskStatus(task.status, input.status)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Cannot transition task from ${task.status} to ${input.status}`,
+        });
+      }
+
+      const maxOrder = await ctx.prisma.task.aggregate({
+        where: { projectId: project.id, status: input.status, deletedAt: null },
+        _max: { order: true },
+      });
+
+      const updated = await ctx.prisma.task.update({
+        where: { id: task.id, version: input.expectedVersion },
+        data: {
+          status: input.status,
+          completedAt: completedAtForStatusChange(task.status, input.status),
+          order: task.status === input.status ? task.order : (maxOrder._max.order ?? 0) + 1000,
+          version: { increment: 1 },
+        },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          updatedAt: true,
+        },
+      });
+
+      realtimeEventBus.publish(workspace.id, {
+        type: "task.moved",
+        workspaceId: workspace.id,
+        actor: toRealtimeUser(ctx.user),
+        task: {
+          id: updated.id,
+          number: updated.number,
+          status: updated.status,
+          order: updated.order,
+          version: updated.version,
+          projectKey: project.key,
+        },
+        at: new Date().toISOString(),
+      });
+
+      if (task.status !== updated.status) {
+      }
+
+      return {
+        task: updated,
+        nextStatuses: allowedTaskStatusTransitions(updated.status),
+      };
+    }),
+
+  reorder: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+        expectedVersion: z.number().int().positive(),
+        status: taskStatusSchema,
+        beforeNumber: z.number().int().positive().nullable().optional(),
+        afterNumber: z.number().int().positive().nullable().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (
+        input.beforeNumber != null &&
+        input.afterNumber != null &&
+        input.beforeNumber === input.afterNumber
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "beforeNumber and afterNumber cannot be the same task",
+        });
+      }
+
+      if (input.number === input.beforeNumber || input.number === input.afterNumber) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "A task cannot be ordered relative to itself",
+        });
+      }
+
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await requireTask(ctx.prisma, project.id, input.number);
+      if (task.version !== input.expectedVersion) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Task was updated by someone else",
+        });
+      }
+
+      if (!canTransitionTaskStatus(task.status, input.status)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Cannot move task from ${task.status} to ${input.status}`,
+        });
+      }
+
+      const [beforeTask, afterTask] = await Promise.all([
+        input.beforeNumber
+          ? ctx.prisma.task.findFirst({
+            where: {
+              projectId: project.id,
+              number: input.beforeNumber,
+              status: input.status,
+              deletedAt: null,
+            },
+            select: { order: true },
+          })
+          : Promise.resolve(null),
+        input.afterNumber
+          ? ctx.prisma.task.findFirst({
+            where: {
+              projectId: project.id,
+              number: input.afterNumber,
+              status: input.status,
+              deletedAt: null,
+            },
+            select: { order: true },
+          })
+          : Promise.resolve(null),
+      ]);
+
+      if (input.beforeNumber && !beforeTask) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "beforeNumber must be in the target column",
+        });
+      }
+
+      if (input.afterNumber && !afterTask) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "afterNumber must be in the target column",
+        });
+      }
+
+      const order =
+        input.beforeNumber == null && input.afterNumber == null
+          ? ((await ctx.prisma.task.aggregate({
+            where: {
+              projectId: project.id,
+              status: input.status,
+              deletedAt: null,
+              id: { not: task.id },
+            },
+            _max: { order: true },
+          }))._max.order ?? 0) + 1000
+          : calculateOrder(beforeTask?.order, afterTask?.order);
+      const updated = await ctx.prisma.task.update({
+        where: { id: task.id, version: input.expectedVersion },
+        data: {
+          status: input.status,
+          completedAt: completedAtForStatusChange(task.status, input.status),
+          order,
+          version: { increment: 1 },
+        },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          completedAt: true,
+          order: true,
+          version: true,
+          updatedAt: true,
+        },
+      });
+
+      realtimeEventBus.publish(workspace.id, {
+        type: "task.moved",
+        workspaceId: workspace.id,
+        actor: toRealtimeUser(ctx.user),
+        task: {
+          id: updated.id,
+          number: updated.number,
+          status: updated.status,
+          order: updated.order,
+          version: updated.version,
+          projectKey: project.key,
+        },
+        at: new Date().toISOString(),
+      });
+
+      if (task.status !== updated.status) {
+      }
+
+      return { task: updated };
+    }),
+
+  delete: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace, membership } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await requireTask(ctx.prisma, project.id, input.number);
+      if (membership.role !== Role.ADMIN && membership.role !== Role.OWNER) {
+        if (task.assigneeId !== ctx.user.id) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Only admins or the assignee can delete this task",
+          });
+        }
+      }
+
+      await ctx.prisma.task.update({
+        where: { id: task.id },
+        data: { deletedAt: new Date(), version: { increment: 1 } },
+      });
+
+      realtimeEventBus.publish(workspace.id, {
+        type: "task.deleted",
+        workspaceId: workspace.id,
+        actor: toRealtimeUser(ctx.user),
+        task: {
+          id: task.id,
+          number: task.number,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          order: task.order,
+          version: task.version + 1,
+          projectKey: project.key,
+        },
+        at: new Date().toISOString(),
+      });
+
+      return { ok: true };
+    }),
 });
