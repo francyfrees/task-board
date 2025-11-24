@@ -406,6 +406,7 @@ export const tasksRouter = router({
         priority: taskPrioritySchema.default(TaskPriority.NONE),
         assigneeId: z.string().uuid().nullable().optional(),
         dueDate: z.coerce.date().nullable().optional(),
+        labelNames: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -468,6 +469,29 @@ export const tasksRouter = router({
           },
         });
 
+        for (const labelName of input.labelNames) {
+          const label = await tx.label.upsert({
+            where: {
+              workspaceId_name: {
+                workspaceId: workspace.id,
+                name: labelName,
+              },
+            },
+            update: {},
+            create: {
+              workspaceId: workspace.id,
+              name: labelName,
+            },
+            select: { id: true },
+          });
+
+          await tx.taskLabel.create({
+            data: {
+              taskId: createdTask.id,
+              labelId: label.id,
+            },
+          });
+        }
 
         return createdTask;
       });
@@ -921,4 +945,99 @@ export const tasksRouter = router({
 
       return { ok: true };
     }),
+
+  addComment: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        projectKey: projectKeySchema,
+        number: z.number().int().positive(),
+        body: z.string().trim().min(1).max(5000),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+      const project = await requireProject(ctx.prisma, workspace.id, input.projectKey);
+      const task = await requireTask(ctx.prisma, project.id, input.number);
+
+      const comment = await ctx.prisma.comment.create({
+        data: {
+          taskId: task.id,
+          authorId: ctx.user.id,
+          body: input.body,
+        },
+        select: {
+          id: true,
+          body: true,
+          createdAt: true,
+          author: {
+            select: { id: true, email: true, name: true, avatarUrl: true },
+          },
+        },
+      });
+
+      realtimeEventBus.publish(workspace.id, {
+        type: "comment.created",
+        workspaceId: workspace.id,
+        actor: toRealtimeUser(ctx.user),
+        task: {
+          id: task.id,
+          number: task.number,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          order: task.order,
+          version: task.version,
+          projectKey: project.key,
+        },
+        comment: {
+          id: comment.id,
+          body: comment.body,
+        },
+        at: new Date().toISOString(),
+      });
+
+
+      return { comment };
+    }),
+
+  upsertLabel: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema,
+        name: z.string().trim().min(1).max(40),
+        color: labelColorSchema.default("#6b7280"),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+        Role.MEMBER,
+      );
+
+      const label = await ctx.prisma.label.upsert({
+        where: {
+          workspaceId_name: {
+            workspaceId: workspace.id,
+            name: input.name,
+          },
+        },
+        update: { color: input.color },
+        create: {
+          workspaceId: workspace.id,
+          name: input.name,
+          color: input.color,
+        },
+        select: { id: true, name: true, color: true },
+      });
+
+      return { label };
+    })
 });
