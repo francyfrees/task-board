@@ -294,4 +294,33 @@ export const workspacesRouter = router({
         membership,
       };
     }),
+
+  label: protectedProcedure
+    .input(
+      z.object({
+        workspaceSlug: workspaceSlugSchema
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+
+      const tasks = await ctx.prisma.label.findMany({
+        where: {
+          workspaceId: workspace.id
+        },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          workspaceId: true,
+          name: true,
+          color: true
+        },
+      });
+
+      return { tasks };
+    }),
 });
