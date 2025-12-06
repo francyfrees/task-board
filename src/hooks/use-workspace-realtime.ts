@@ -36,6 +36,9 @@ export function useWorkspaceRealtime(workspaceSlug: string) {
     }
 
     return () => {
+      for (const eventName of TASK_EVENTS) {
+        source.removeEventListener(eventName, refresh);
+      }
       source.close();
     };
   }, [utils, workspaceSlug]);
