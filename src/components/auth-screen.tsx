@@ -136,6 +136,7 @@ export function AuthScreen() {
 
           <button
             className="primary-button auth-submit"
+            disabled={mutation.isLoading}
             type="submit"
           >
             {mode === "login" ? <LogIn size={17} /> : <UserPlus size={17} />}
