@@ -47,7 +47,7 @@ export function ListView({
     },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-      keepPreviousData: false,
+      keepPreviousData: true,
     },
   );
   const rows = useMemo(
