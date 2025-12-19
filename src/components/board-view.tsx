@@ -202,7 +202,7 @@ export function BoardView({
         {board.data?.columns.map((column) => {
           const status = column.status as TaskStatus;
           const canDrop =
-            dragged === null || dragged.status !== status;
+            dragged === null || allowedTransitions[dragged.status].includes(status);
           return (
             <section
               className={
