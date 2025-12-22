@@ -29,4 +29,24 @@ describe("encodeCursor / decodeCursor", () => {
 
     expect(encoded).not.toMatch(/[+/=]/);
   });
+
+  it("拒绝非 base64url 的输入", () => {
+    expect(() => decodeCursor("not-a-cursor!!")).toThrow();
+  });
+
+  it("拒绝合法 base64 但内容不是 cursor 的输入", () => {
+    const payload = Buffer.from(JSON.stringify({ hello: "world" })).toString(
+      "base64url",
+    );
+
+    expect(() => decodeCursor(payload)).toThrow();
+  });
+
+  it("拒绝 value/id 结构正确但 id 不是 UUID 的输入", () => {
+    const payload = Buffer.from(
+      JSON.stringify({ value: 1, id: "not-a-uuid" }),
+    ).toString("base64url");
+
+    expect(() => decodeCursor(payload)).toThrow();
+  });
 });
