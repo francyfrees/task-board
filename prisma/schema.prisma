@@ -68,6 +68,9 @@ model User {
   reportedTasks           Task[]                   @relation("TaskReporter")
   authoredComments        Comment[]
   invitationsSent         Invitation[]
+  receivedNotifications   Notification[]           @relation("NotificationRecipient")
+  actedNotifications      Notification[]           @relation("NotificationActor")
+  notificationPreferences NotificationPreference[]
 
   @@map("users")
 }
@@ -88,6 +91,8 @@ model Workspace {
   projects                Project[]
   labels                  Label[]
   invitations             Invitation[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
 
   @@map("workspaces")
 }
@@ -252,4 +257,49 @@ model TaskLabel {
 
   @@id([taskId, labelId]) // 复合主键，天然防重复打标
   @@map("task_labels")
+}
+// Notification 是用户可追溯的通知记录，同时保留邮件投递状态。
+// 站内已读状态与邮件状态分开：看过站内通知，不等于邮件已经送达。
+model Notification {
+  id            String              @id @default(uuid()) @db.Uuid
+  workspaceId   String              @map("workspace_id") @db.Uuid
+  recipientId   String              @map("recipient_id") @db.Uuid
+  actorId       String?             @map("actor_id") @db.Uuid
+  type          NotificationType
+  title         String              @db.VarChar(200)
+  body          String?             @db.Text
+  data          Json                @default("{}")
+  visibleInApp  Boolean             @default(true) @map("visible_in_app")
+  readAt        DateTime?           @map("read_at") @db.Timestamptz
+  emailStatus   EmailDeliveryStatus @default(SKIPPED) @map("email_status")
+  emailQueuedAt DateTime?           @map("email_queued_at") @db.Timestamptz
+  emailSentAt   DateTime?           @map("email_sent_at") @db.Timestamptz
+  emailError    String?             @map("email_error") @db.VarChar(500)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  recipient User      @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, visibleInApp, readAt, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([emailStatus, createdAt])
+  @@map("notifications")
+}
+// 偏好按「用户 × 工作区」保存。同一个人在不同团队可以采用不同通知策略。
+model NotificationPreference {
+  userId            String   @map("user_id") @db.Uuid
+  workspaceId       String   @map("workspace_id") @db.Uuid
+  inAppEnabled      Boolean  @default(true) @map("in_app_enabled")
+  emailEnabled      Boolean  @default(true) @map("email_enabled")
+  taskAssigned      Boolean  @default(true) @map("task_assigned")
+  taskCommented     Boolean  @default(true) @map("task_commented")
+  taskStatusChanged Boolean  @default(false) @map("task_status_changed")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, workspaceId])
+  @@map("notification_preferences")
 }
