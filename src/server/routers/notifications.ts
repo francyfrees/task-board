@@ -154,4 +154,86 @@ export const notificationsRouter = router({
       });
       return { updatedCount: result.count };
     }),
+
+  preferences: protectedProcedure
+    .input(z.object({ workspaceSlug: workspaceSlugSchema }))
+    .query(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      const preference = await ctx.prisma.notificationPreference.findUnique({
+        where: {
+          userId_workspaceId: {
+            userId: ctx.user.id,
+            workspaceId: workspace.id,
+          },
+        },
+      });
+      return {
+        preference:
+          preference ?? {
+            userId: ctx.user.id,
+            workspaceId: workspace.id,
+            inAppEnabled: true,
+            emailEnabled: true,
+            taskAssigned: true,
+            taskCommented: true,
+            taskStatusChanged: false,
+            updatedAt: null,
+          },
+      };
+    }),
+
+  updatePreferences: protectedProcedure
+    .input(
+      z
+        .object({
+          workspaceSlug: workspaceSlugSchema,
+          inAppEnabled: z.boolean().optional(),
+          emailEnabled: z.boolean().optional(),
+          taskAssigned: z.boolean().optional(),
+          taskCommented: z.boolean().optional(),
+          taskStatusChanged: z.boolean().optional(),
+        })
+        .refine(
+          (input) =>
+            Object.keys(input).some((key) => key !== "workspaceSlug"),
+          "At least one preference must be provided",
+        ),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { workspace } = await requireMembership(
+        ctx.prisma,
+        ctx.user.id,
+        input.workspaceSlug,
+      );
+      const data = {
+        inAppEnabled: input.inAppEnabled,
+        emailEnabled: input.emailEnabled,
+        taskAssigned: input.taskAssigned,
+        taskCommented: input.taskCommented,
+        taskStatusChanged: input.taskStatusChanged,
+      };
+      const preference = await ctx.prisma.notificationPreference.upsert({
+        where: {
+          userId_workspaceId: {
+            userId: ctx.user.id,
+            workspaceId: workspace.id,
+          },
+        },
+        create: {
+          userId: ctx.user.id,
+          workspaceId: workspace.id,
+          ...data,
+        },
+        update: data,
+      });
+      return { preference };
+    }),
+
+  types: protectedProcedure.query(() => ({
+    types: Object.values(NotificationType),
+  })),
 });
