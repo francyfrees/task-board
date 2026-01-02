@@ -64,7 +64,6 @@ worker.on("failed", async (job, error) => {
 
 worker.on("error", (error) => {
   console.error("[mail-worker] Redis error:", error.message);
-  process.exit(1);
 });
 
 async function shutdown(signal: string) {
