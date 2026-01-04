@@ -134,3 +134,14 @@ export async function createTaskNotifications(
     }
   }
 }
+
+export async function notifyWithoutBreakingMutation(
+  input: TaskNotificationInput,
+): Promise<void> {
+  try {
+    await createTaskNotifications(input);
+  } catch (error) {
+    // 主业务已经提交后，通知故障不能把成功的任务 mutation 伪装成失败。
+    console.error("[notifications] Failed to create notification:", error);
+  }
+}
