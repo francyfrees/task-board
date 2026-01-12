@@ -23,6 +23,7 @@ export function NotificationDrawer({
     onSuccess: async () => {
       await Promise.all([
         utils.notifications.list.invalidate(),
+        utils.notifications.unreadCount.invalidate(),
       ]);
     },
   });
@@ -30,6 +31,7 @@ export function NotificationDrawer({
     onSuccess: async () => {
       await Promise.all([
         utils.notifications.list.invalidate(),
+        utils.notifications.unreadCount.invalidate(),
       ]);
     },
   });
