@@ -132,7 +132,7 @@ export const analyticsRouter = router({
           (
             COUNT(t.id) FILTER (
               WHERE t.due_date < now()
-                AND t.status NOT IN ('DONE', 'CANCELLED')
+                AND t.status != 'DONE'
             )
           )::int AS overdue,
           (COUNT(t.id) FILTER (WHERE t.assignee_id IS NULL))::int AS unassigned,
@@ -229,6 +229,161 @@ export const analyticsRouter = router({
         days: rows.map((row) => {
           cumulative += row.completed;
           return { ...row, cumulative };
+        }),
+      };
+    }),
+
+  workload: protectedProcedure
+    .input(scopeSchema)
+    .query(async ({ ctx, input }) => {
+      const { workspace, projectId } = await resolveScope(
+        ctx.prisma,
+        ctx.user.id,
+        input,
+      );
+      const rows = await ctx.prisma.$queryRaw<WorkloadRow[]>(Prisma.sql`
+        WITH task_stats AS (
+          SELECT
+            t.assignee_id,
+            COUNT(t.id)::int AS total,
+            (COUNT(t.id) FILTER (WHERE t.status = 'DONE'))::int AS done,
+            (
+              COUNT(t.id) FILTER (
+                WHERE t.status IN ('IN_PROGRESS', 'IN_REVIEW')
+              )
+            )::int AS "inProgress",
+            (
+              COUNT(t.id) FILTER (
+                WHERE t.due_date < now()
+                  AND t.status != 'DONE'
+              )
+            )::int AS overdue
+          FROM tasks t
+          INNER JOIN projects p ON p.id = t.project_id
+          WHERE p.workspace_id = ${workspace.id}::uuid
+            AND p.deleted_at IS NULL
+            AND t.deleted_at IS NULL
+            ${projectFilter(projectId)}
+          GROUP BY t.assignee_id
+        ),
+        members AS (
+          SELECT
+            m.user_id,
+            m.role::text AS role,
+            u.name,
+            u.email,
+            u.avatar_url
+          FROM memberships m
+          INNER JOIN users u ON u.id = m.user_id
+          WHERE m.workspace_id = ${workspace.id}::uuid
+        )
+        SELECT
+          members.user_id AS "userId",
+          members.name,
+          members.email,
+          members.avatar_url AS "avatarUrl",
+          members.role,
+          COALESCE(task_stats.total, 0)::int AS total,
+          COALESCE(task_stats.done, 0)::int AS done,
+          COALESCE(task_stats."inProgress", 0)::int AS "inProgress",
+          COALESCE(task_stats.overdue, 0)::int AS overdue
+        FROM members
+        LEFT JOIN task_stats ON task_stats.assignee_id = members.user_id
+
+        UNION ALL
+
+        SELECT
+          NULL::uuid AS "userId",
+          'Unassigned'::text AS name,
+          NULL::text AS email,
+          NULL::text AS "avatarUrl",
+          NULL::text AS role,
+          task_stats.total,
+          task_stats.done,
+          task_stats."inProgress",
+          task_stats.overdue
+        FROM task_stats
+        WHERE task_stats.assignee_id IS NULL
+
+        UNION ALL
+
+        SELECT
+          task_stats.assignee_id AS "userId",
+          users.name,
+          users.email,
+          users.avatar_url AS "avatarUrl",
+          NULL::text AS role,
+          task_stats.total,
+          task_stats.done,
+          task_stats."inProgress",
+          task_stats.overdue
+        FROM task_stats
+        INNER JOIN users ON users.id = task_stats.assignee_id
+        LEFT JOIN members ON members.user_id = task_stats.assignee_id
+        WHERE task_stats.assignee_id IS NOT NULL
+          AND members.user_id IS NULL
+
+        ORDER BY total DESC, email ASC NULLS LAST
+      `);
+      const totalTasks = rows.reduce((sum, row) => sum + row.total, 0);
+
+      return {
+        totalTasks,
+        members: rows.map((row) => ({
+          ...row,
+          sharePercent: percentage(row.total, totalTasks),
+          completionRate: percentage(row.done, row.total),
+        })),
+      };
+    }),
+
+  projectProgress: protectedProcedure
+    .input(scopeSchema)
+    .query(async ({ ctx, input }) => {
+      const { workspace, projectId } = await resolveScope(
+        ctx.prisma,
+        ctx.user.id,
+        input,
+      );
+      const rows = await ctx.prisma.$queryRaw<ProjectProgressRow[]>(Prisma.sql`
+        SELECT
+          p.id,
+          p.key,
+          p.name,
+          p.archived_at AS "archivedAt",
+          COUNT(t.id)::int AS total,
+          (COUNT(t.id) FILTER (WHERE t.status = 'BACKLOG'))::int AS backlog,
+          (COUNT(t.id) FILTER (WHERE t.status = 'DONE'))::int AS done,
+          (
+            COUNT(t.id) FILTER (
+              WHERE t.status IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW')
+            )
+          )::int AS active,
+          (COUNT(t.id) FILTER (WHERE t.status = 'CANCELLED'))::int AS cancelled,
+          (
+            COUNT(t.id) FILTER (
+              WHERE t.due_date < now()
+                AND t.status != 'DONE'
+            )
+          )::int AS overdue
+        FROM projects p
+        LEFT JOIN tasks t
+          ON t.project_id = p.id
+         AND t.deleted_at IS NULL
+        WHERE p.workspace_id = ${workspace.id}::uuid
+          AND p.deleted_at IS NULL
+          ${projectFilter(projectId)}
+        GROUP BY p.id
+        ORDER BY p.archived_at ASC NULLS FIRST, p.created_at ASC
+      `);
+
+      return {
+        projects: rows.map((row) => {
+          const actionableTotal = row.total - row.cancelled;
+          return {
+            ...row,
+            completionRate: percentage(row.done, actionableTotal),
+          };
         }),
       };
     }),
