@@ -132,7 +132,7 @@ export const analyticsRouter = router({
           (
             COUNT(t.id) FILTER (
               WHERE t.due_date < now()
-                AND t.status != 'DONE'
+                AND t.status NOT IN ('DONE', 'CANCELLED')
             )
           )::int AS overdue,
           (COUNT(t.id) FILTER (WHERE t.assignee_id IS NULL))::int AS unassigned,
@@ -255,7 +255,7 @@ export const analyticsRouter = router({
             (
               COUNT(t.id) FILTER (
                 WHERE t.due_date < now()
-                  AND t.status != 'DONE'
+                  AND t.status NOT IN ('DONE', 'CANCELLED')
               )
             )::int AS overdue
           FROM tasks t
@@ -363,7 +363,7 @@ export const analyticsRouter = router({
           (
             COUNT(t.id) FILTER (
               WHERE t.due_date < now()
-                AND t.status != 'DONE'
+                AND t.status NOT IN ('DONE', 'CANCELLED')
             )
           )::int AS overdue
         FROM projects p
