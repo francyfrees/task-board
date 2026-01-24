@@ -59,4 +59,60 @@ describe("realtimeEventBus", () => {
     expect(bTypes).not.toContain("task.created");
     offA();
   });
+
+  it("订阅时收到在线用户快照；presence.joined 广播给包括新人在内的所有人", () => {
+    const workspaceId = randomWorkspaceId();
+    const first = makeSubscriber("s-1", "user-1");
+    const second = makeSubscriber("s-2", "user-2");
+
+    const off1 = realtimeEventBus.subscribe(workspaceId, first.handle);
+    const firstTypes = first.received.map((e) => (e as { type: string }).type);
+    expect(firstTypes).toEqual(["presence.snapshot", "presence.joined"]);
+
+    // 新用户加入：广播发给所有订阅者（含新人自己），
+    // 对 presence UI 无害——收到自己的 joined 只是幂等地更新一次在线列表。
+    const off2 = realtimeEventBus.subscribe(workspaceId, second.handle);
+    const secondTypes = second.received.map((e) => (e as { type: string }).type);
+    expect(secondTypes).toEqual(["presence.snapshot", "presence.joined"]);
+
+    off1();
+    off2();
+  });
+
+  it("同一用户第二个连接退出不广播 presence.left，最后一个退出才广播", () => {
+    const workspaceId = randomWorkspaceId();
+    const tab1 = makeSubscriber("tab-1", "user-x");
+    const tab2 = makeSubscriber("tab-2", "user-x");
+    const observer = makeSubscriber("obs", "user-o");
+
+    const offObs = realtimeEventBus.subscribe(workspaceId, observer.handle);
+    const off1 = realtimeEventBus.subscribe(workspaceId, tab1.handle);
+    const off2 = realtimeEventBus.subscribe(workspaceId, tab2.handle);
+    observer.received.length = 0;
+
+    off1();
+    let leftCount = observer.received.filter(
+      (e) => (e as { type: string }).type === "presence.left",
+    ).length;
+    expect(leftCount).toBe(0);
+
+    off2();
+    leftCount = observer.received.filter(
+      (e) => (e as { type: string }).type === "presence.left",
+    ).length;
+    expect(leftCount).toBe(1);
+
+    offObs();
+  });
+
+  it("没有订阅者时 publish 静默返回", () => {
+    expect(() =>
+      realtimeEventBus.publish(randomWorkspaceId(), {
+        type: "presence.joined",
+        workspaceId: "none",
+        user: { id: "u", email: "u@t.local", name: null, avatarUrl: null },
+        at: new Date().toISOString(),
+      }),
+    ).not.toThrow();
+  });
 });
