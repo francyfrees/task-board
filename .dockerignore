@@ -1,0 +1,11 @@
+.git
+.github
+.next
+.worker
+node_modules
+.env
+.env.*
+coverage
+*.log
+Dockerfile*
+docker-compose*.yml
