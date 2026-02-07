@@ -10,6 +10,10 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/server/**"],
+      exclude: [
+        "src/server/routers/_app.ts",
+        "src/server/notifications/mail-worker.ts",
+      ],
       reporter: ["text", "html"],
     },
     projects: [
@@ -21,7 +25,18 @@ export default defineConfig({
           environment: "node",
           setupFiles: ["tests/unit/setup-env.ts"],
         },
-      }
+      },
+      {
+        resolve: { alias },
+        test: {
+          name: "integration",
+          include: ["tests/integration/**/*.test.ts"],
+          environment: "node",
+          setupFiles: ["tests/integration/setup-env.ts"],
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
+        },
+      },
     ],
   },
 });
