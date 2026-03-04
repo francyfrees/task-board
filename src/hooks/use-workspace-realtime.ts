@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { REALTIME_URL } from "@/config/base-path";
 import { trpc } from "@/trpc/react";
 
 const TASK_EVENTS = [
@@ -18,7 +19,7 @@ export function useWorkspaceRealtime(workspaceSlug: string) {
   useEffect(() => {
     if (!workspaceSlug) return;
     const source = new EventSource(
-      `/api/realtime/workspaces/${encodeURIComponent(workspaceSlug)}/events`,
+      `${REALTIME_URL}/workspaces/${encodeURIComponent(workspaceSlug)}/events`,
     );
     const refresh = () => {
       void Promise.all([

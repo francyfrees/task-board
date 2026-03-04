@@ -5,6 +5,7 @@ import { httpBatchLink } from "@trpc/client";
 import { useState } from "react";
 import superjson from "superjson";
 
+import { TRPC_URL } from "@/config/base-path";
 import { trpc } from "@/trpc/react";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -25,7 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       transformer: superjson,
       links: [
         httpBatchLink({
-          url: "/api/trpc",
+          url: TRPC_URL,
           fetch(url, options) {
             return fetch(url, { ...options, credentials: "same-origin" });
           },
