@@ -659,7 +659,7 @@ export function buildDataset(input: { now: Date; passwordHash: string }): Datase
   const counterRows: Prisma.ProjectTaskCounterCreateManyInput[] = projectRecords.map(
     (project) => ({
       projectId: project.id,
-      nextNumber: projectTaskCounts(project.seed).total,
+      nextNumber: projectTaskCounts(project.seed).total + 1,
     }),
   );
 
