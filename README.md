@@ -258,3 +258,34 @@ curl -N -b /tmp/saas-cookie.txt \
 ```
 
 另开终端创建任务，事件流会收到 `task.created`；更新、拖拽、删除和评论同样会发布事件。
+
+## 生产部署
+
+生产拓扑把 Web、BullMQ worker 和数据库迁移拆成独立进程，默认监听 `3100`，不占用开发端口：
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.prod.yml ps
+curl "http://localhost:3100/api/trpc/health.ping"
+```
+
+`docker compose` 默认只读项目根目录的 `.env`，所以生产文件必须用 `--env-file` 显式指定。
+
+查看迁移与 worker 日志：
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs migrate
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs worker
+```
+
+停止：
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml down
+```
+
+正式环境应在 `.env.prod` 中注入强密码、随机 `SESSION_SECRET` 以及托管 PostgreSQL / Redis 连接串，密钥不要提交到仓库。
+
+### 子路径部署
+
+`NEXT_PUBLIC_BASE_PATH` 在构建期生效：`""` 或 `/` 表示根路径，也支持 `/task-board` 这种前缀。修改后必须重新构建镜像，并且 nginx 的 `proxy_pass` 不能带结尾斜杠，否则前缀会被剥掉。
