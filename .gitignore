@@ -1,5 +1,16 @@
 node_modules/
 .next/
+.worker/
+dist/
 .env
 .env.*
 *.log
+coverage/
+*.tsbuildinfo
+
+playwright-report/
+test-results/
+
+# Claude Code 本地个人配置（团队共享的 settings.json 仍纳入版本控制）
+.claude/settings.local.json
+.claude/*.local.md
