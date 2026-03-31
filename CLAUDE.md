@@ -148,6 +148,15 @@ docs/
 - **注释与文档用中文**，风格与现有代码保持一致（解释「为什么」而不是复述代码）。
 - **环境变量**：只通过 `src/env.ts` 读取，不要散落 `process.env`（`NEXT_PUBLIC_*` 除外）。
 
+## 变更检查清单
+
+完成任何改动后：
+
+1. `pnpm typecheck` 通过
+2. `pnpm lint` 通过
+3. 涉及 `src/server/**` 时，确认授权、软删除、事务、实时事件四件事没有被破坏
+4. 涉及 `prisma/schema.prisma` 时，生成 migration（`pnpm prisma:migrate`），不要只改 schema 就结束
+
 ## 不要做
 
 - 不要为「多租户」引入 `orgId` / RLS / 按租户分库——这个项目明确不走那条路。
