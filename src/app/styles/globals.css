@@ -461,6 +461,36 @@ h3 {
   box-shadow: 0 1px 2px rgba(23, 33, 31, 0.12);
 }
 
+.auth-demo {
+  display: grid;
+  gap: 6px;
+  padding: 13px 15px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.auth-demo-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+
+.auth-demo-credentials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.auth-demo p {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+}
+
 .form-stack {
   display: grid;
   gap: 16px;

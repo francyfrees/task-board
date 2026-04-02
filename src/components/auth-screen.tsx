@@ -7,8 +7,15 @@ import { trpc } from "@/trpc/react";
 
 type AuthMode = "login" | "register";
 
+/** 演示环境默认填入的账号，与 prisma/seed.ts 保持一致。 */
+const DEMO_EMAIL = "demo@xingyun.dev";
+const DEMO_PASSWORD = "Demo@2026";
+
 export function AuthScreen() {
   const [mode, setMode] = useState<AuthMode>("login");
+  const [email, setEmail] = useState(DEMO_EMAIL);
+  const [password, setPassword] = useState(DEMO_PASSWORD);
+  const [name, setName] = useState("");
   const utils = trpc.useUtils();
   const login = trpc.auth.login.useMutation({
     onSuccess: () => utils.auth.me.invalidate(),
@@ -18,21 +25,29 @@ export function AuthScreen() {
   });
   const mutation = mode === "login" ? login : register;
 
+  function switchMode(next: AuthMode) {
+    setMode(next);
+    login.reset();
+    register.reset();
+    // 登录页始终以演示账号开场，注册页则从空表单开始。
+    if (next === "login") {
+      setEmail(DEMO_EMAIL);
+      setPassword(DEMO_PASSWORD);
+      return;
+    }
+    setEmail("");
+    setPassword("");
+    setName("");
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") ?? "");
-    const password = String(form.get("password") ?? "");
 
     if (mode === "login") {
       login.mutate({ email, password });
       return;
     }
-    register.mutate({
-      email,
-      password,
-      name: String(form.get("name") ?? ""),
-    });
+    register.mutate({ email, password, name });
   }
 
   return (
@@ -44,7 +59,9 @@ export function AuthScreen() {
         </div>
         <div className="auth-message">
           <h1>把团队的下一步，放在同一个视野里。</h1>
-          <p>任务、进度和提醒保持同步，讨论结束后，每个人都知道接下来做什么。</p>
+          <p>
+            任务、进度和提醒保持同步，讨论结束后，每个人都知道接下来做什么。
+          </p>
         </div>
         <ul className="auth-points">
           <li>
@@ -79,19 +96,30 @@ export function AuthScreen() {
         <div className="segmented" aria-label="认证方式">
           <button
             className={mode === "login" ? "is-active" : ""}
-            onClick={() => setMode("login")}
+            onClick={() => switchMode("login")}
             type="button"
           >
             登录
           </button>
           <button
             className={mode === "register" ? "is-active" : ""}
-            onClick={() => setMode("register")}
+            onClick={() => switchMode("register")}
             type="button"
           >
             注册
           </button>
         </div>
+
+        {mode === "login" ? (
+          <aside className="auth-demo" aria-label="演示账号">
+            <span className="auth-demo-label">演示账号 · 已自动填入</span>
+            <div className="auth-demo-credentials">
+              <span>{DEMO_EMAIL}</span>
+              <span>{DEMO_PASSWORD}</span>
+            </div>
+            <p>直接点登录即可进入演示工作区。</p>
+          </aside>
+        ) : null}
 
         <form className="form-stack" onSubmit={submit}>
           {mode === "register" ? (
@@ -101,8 +129,10 @@ export function AuthScreen() {
                 autoComplete="name"
                 maxLength={100}
                 name="name"
+                onChange={(event) => setName(event.target.value)}
                 placeholder="你的姓名"
                 required
+                value={name}
               />
             </label>
           ) : null}
@@ -111,20 +141,26 @@ export function AuthScreen() {
             <input
               autoComplete="email"
               name="email"
+              onChange={(event) => setEmail(event.target.value)}
               placeholder="name@company.com"
               required
               type="email"
+              value={email}
             />
           </label>
           <label className="field">
             <span>密码</span>
             <input
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete={
+                mode === "login" ? "current-password" : "new-password"
+              }
               minLength={8}
               name="password"
+              onChange={(event) => setPassword(event.target.value)}
               placeholder="至少 8 个字符"
               required
               type="password"
+              value={password}
             />
           </label>
 
