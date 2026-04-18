@@ -6,6 +6,23 @@
 
 > 这是一个**普通的多用户协作 SaaS**，不是企业级多租户：没有租户级物理隔离，也没有 `orgId` 冗余 + RLS 那一套。设计取舍见 [`docs/decisions/`](docs/decisions/)。
 
+## 在线体验
+
+演示地址：<https://board.qiangmingliang.com/>
+
+登录页已默认填入演示账号，也可以手动输入：
+
+- 账号：`demo@xingyun.dev`
+- 密码：`Demo@2026`
+
+建议体验路径：
+
+1. 进入「星云科技」工作区，在看板 / 列表视图间切换，并拖拽任务调整状态；
+2. 打开任务详情添加评论或修改状态，另一个浏览器窗口可实时看到 SSE 推送；
+3. 通过顶部通知抽屉、数据分析页查看通知、完成趋势与逾期统计。
+
+> 演示环境的数据会被所有访客修改，仅用于功能体验。
+
 ## 功能
 
 - **工作区与成员**：创建工作区、邮箱邀请、角色管理（`OWNER > ADMIN > MEMBER > VIEWER`）
@@ -289,3 +306,7 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml down
 ### 子路径部署
 
 `NEXT_PUBLIC_BASE_PATH` 在构建期生效：`""` 或 `/` 表示根路径，也支持 `/task-board` 这种前缀。修改后必须重新构建镜像，并且 nginx 的 `proxy_pass` 不能带结尾斜杠，否则前缀会被剥掉。
+
+## License
+
+[MIT](./LICENSE) © 2026 强明亮
